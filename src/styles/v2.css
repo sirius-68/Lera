@@ -452,6 +452,8 @@ button.unit-banner:active { transform: translateY(3px); }
 /* ───────── fixes from the bug board ───────── */
 /* every back button sits on a soft disc */
 .iconbtn { background: var(--bg-2); border-radius: 50%; }
+/* practice runs on the same grey as the disc, so there it takes the brand tint to show */
+.session .topbar .iconbtn { background: var(--tint-2); }
 .iconbtn.onbrand, .iconbtn.onflame { background: rgba(255, 255, 255, 0.18); }
 /* chapter banners: ring and arrow centred on the same line */
 .unit-banner { align-items: center; }

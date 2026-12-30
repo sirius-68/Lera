@@ -535,7 +535,7 @@ export function Onboarding() {
       {step === 'graph' && (
         <div className={cls} key="graph">
           <Ask mood="detective" hint={tr('Drag along the curve. Tap Slope.')}>{tr('Graphs you can touch.')}</Ask>
-          <div data-noswipe><Graph fns={['x^2 - 4']} /></div>
+          <div data-noswipe><Graph fns={['x^2 - 4']} caption={tr('Drag along the curve and watch its slope change.')} /></div>
           {foot(tr('Continue'))}
         </div>
       )}

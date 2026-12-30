@@ -88,12 +88,17 @@ export async function chat(
   }
   const data = (await res.json()) as { choices?: { message?: { content?: unknown } }[] };
   const content = data.choices?.[0]?.message?.content;
-  if (typeof content === 'string') return content;
+  // what Lera says herself carries no long dashes; the learner's own notes (structure, translate) are left as written
+  const said = (text: string) => (opts.task === 'structure' || opts.task === 'translate' ? text : noLongDash(text));
+  if (typeof content === 'string') return said(content);
   if (Array.isArray(content)) {
-    return content.map((part) => (typeof part === 'object' && part && 'text' in part ? String((part as { text: unknown }).text) : '')).join('');
+    return said(content.map((part) => (typeof part === 'object' && part && 'text' in part ? String((part as { text: unknown }).text) : '')).join(''));
   }
   throw new AiError(t('The AI service replied with nothing usable.'));
 }
+
+/** Long dashes out of a reply: a comma where one joined two parts of a sentence, a hyphen where one opened a list item. */
+export const noLongDash = (text: string): string => text.replace(/^([ \t]*)—[ \t]*/gm, '$1- ').replace(/[ \t]*—[ \t]*/g, ', ');
 
 /** Pull the first JSON object out of a reply, even when it arrives wrapped in prose or a code fence. */
 export function extractJson<T = unknown>(reply: string): T | null {
