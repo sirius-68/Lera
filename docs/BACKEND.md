@@ -246,6 +246,7 @@ With `LERA_AUTH_URL` set, the sign-in screens call:
 | `POST /signup` | `{ email, password, name }` | Creates the profile |
 | `POST /signin` | `{ email, password }` | Signs in |
 | `POST /reset` | `{ email }` | **Emails a 6-digit code**, valid for 10 minutes |
+| `POST /reset/check` | `{ email, code }` | Says whether the code is right, without using it up. The app asks for the new password only after this. Limit the tries (5 per code) |
 | `POST /reset/confirm` | `{ email, code, password }` | Sets the new password if the code is right; a code works once |
 
 All answer `{ "ok": true }` or `{ "error": "words to show the user" }`. Store only a salted, slow hash of the

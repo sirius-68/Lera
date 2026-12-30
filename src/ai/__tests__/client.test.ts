@@ -109,3 +109,9 @@ test('without a model, Lera still answers from the concept library', () => {
   assert.ok(hint.length > 20 && !/x = 5/.test(hint));
   assert.match(localAnswer('what is the capital of France?', {}), /Settings/);
 });
+
+test('long dashes are taken out of what Lera says, and left alone in the learner’s notes', async () => {
+  reply = () => ({ status: 200, json: { choices: [{ message: { content: 'Divide both sides — by 3 — first.\n— then check $x - 1$' } }] } });
+  assert.equal(await chat(cfg(), [{ role: 'user', content: 'hi' }], { task: 'chat' }), 'Divide both sides, by 3, first.\n- then check $x - 1$');
+  assert.match(await chat(cfg(), [{ role: 'user', content: 'hi' }], { task: 'structure' }), /—/);
+});

@@ -81,7 +81,7 @@ export function AuthPanel({ mode: first, name = '', onDone, onSkip }: { mode: Au
         setShown(res.code ?? null);
         setStage('code');
       } else if (stage === 'code') {
-        const res = checkResetCode(email, code);
+        const res = await checkResetCode(email, code);
         if (!res.ok) return fail(res.error);
         setStage('new');
       } else {

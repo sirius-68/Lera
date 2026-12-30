@@ -62,7 +62,7 @@ export function localAnswer(question: string, ctx: LocalContext): string {
     return tr('I won’t hand over the answer, but tap **Hint** under your working and I’ll walk you there one rung at a time.');
   }
 
-  for (const t of termsIn(q, glossary)) parts.push(tr('**{0}**, {1}', { 0: cap(t), 1: glossary[t] }));
+  for (const t of termsIn(q, glossary)) parts.push(tr('**{0}**: {1}', { 0: cap(t), 1: glossary[t] }));
 
   const concept = bestConcept(q) ?? conceptsForText(q)[0] ?? (parts.length === 0 && ctx.topicTitle ? conceptsForText(ctx.topicTitle)[0] : undefined);
   if (concept) {

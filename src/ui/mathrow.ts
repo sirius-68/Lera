@@ -67,10 +67,36 @@ export function insertText(f: Field, text: string): Field {
   return out;
 }
 
+/** Where the "(" that closes at `close` was opened ("(" or a function such as "sin("), or -1. */
+function openerOf(r: Row, close: number): number {
+  let depth = 0;
+  for (let i = close; i >= 0; i--) {
+    const it = r[i];
+    if (it === ')') depth++;
+    else if (typeof it === 'string' && it.endsWith('(') && --depth === 0) return i;
+  }
+  return -1;
+}
+
+/** Where the term that ends at `pos` starts: back over numbers, letters, powers, roots, brackets and functions, up to a sign. */
+function termStart(r: Row, pos: number): number {
+  let from = pos;
+  while (from > 0) {
+    const it = r[from - 1];
+    if (isTpl(it) || /^(?:[0-9.]|\p{L}|pi|inf)$/u.test(it)) from--;
+    else if (it === ')') {
+      const open = openerOf(r, from - 1);
+      if (open < 0) break;
+      from = open;
+    } else break;
+  }
+  return from;
+}
+
 /**
  * Drop in a template and put the cursor in its first box.
- * A fraction takes the number or bracket just before the cursor as its top, the way a calculator does:
- * typing 3, then fraction, gives 3 over an empty box.
+ * A fraction takes the whole term just before the cursor as its top, the way a calculator does: 3, x², (x + 1),
+ * sin(x) or 2π, then fraction, gives that term over an empty box.
  */
 export function template(f: Field, kind: Kind, v?: string): Field {
   const r = rowAt(f.row, f.cur.path);
@@ -78,9 +104,7 @@ export function template(f: Field, kind: Kind, v?: string): Field {
   const tpl: Tpl = { kind, slots: Array.from({ length: SLOTS[kind] }, () => [] as Row), v };
   let from = pos;
   if (kind === 'frac') {
-    // digits, a decimal point and letters directly before the cursor; or one whole template
-    while (from > 0 && typeof r[from - 1] === 'string' && /^[0-9a-zA-Z.]$/.test(r[from - 1] as string)) from--;
-    if (from === pos && pos > 0 && isTpl(r[pos - 1]) && (r[pos - 1] as Tpl).kind !== 'pow') from = pos - 1;
+    from = termStart(r, pos);
     tpl.slots[0] = r.slice(from, pos);
   }
   const next = [...r.slice(0, from), tpl, ...r.slice(pos)];
@@ -208,16 +232,99 @@ export function hasGap(row: Row): boolean {
   return row.some((it) => isTpl(it) && it.slots.some((s) => s.length === 0 || hasGap(s)));
 }
 
-/** A line of plain text (a previous line pulled back for editing) as a row of tokens. */
-export function fromText(text: string): Field {
+/** The index of the bracket that closes the one at `open`, or -1. */
+function closerOf(s: string, open: number): number {
+  let depth = 0;
+  for (let i = open; i < s.length; i++) {
+    if (s[i] === '(' || s[i] === '[') depth++;
+    else if ((s[i] === ')' || s[i] === ']') && --depth === 0) return i;
+  }
+  return -1;
+}
+
+/** The first place `what` stands in `s` outside every bracket, or -1. */
+function outside(s: string, what: string): number {
+  let depth = 0;
+  for (let i = 0; i < s.length; i++) {
+    if (depth === 0 && s.startsWith(what, i)) return i;
+    if (s[i] === '(' || s[i] === '[') depth++;
+    else if (s[i] === ')' || s[i] === ']') depth--;
+  }
+  return -1;
+}
+
+const WORDS = /^(sin\(|cos\(|tan\(|ln\(|log\(|no solution|all real numbers| or |pi|inf|DNE|<=|>=)/;
+
+/** If a template is written at the start of `s`, the template and how many characters it took. The forms are those of toText. */
+function readTpl(s: string): [Tpl, number] | null {
+  /** The inside of the bracket at `open`, as a row, and where the text carries on after it. */
+  const inside = (open: number): [Row, number] | null => {
+    const close = s[open] === '(' ? closerOf(s, open) : -1;
+    return close < 0 ? null : [toRow(s.slice(open + 1, close)), close + 1];
+  };
+  /** The "dx" that ends an integral, right after its bracket. */
+  const dv = (at: number): string | null => /^ d([a-zA-Z])/.exec(s.slice(at))?.[1] ?? null;
+
+  if (s[0] === '(') {
+    const top = inside(0);
+    if (!top || s[top[1]] !== '/') return null;
+    const bottom = inside(top[1] + 1);
+    return bottom && [{ kind: 'frac', slots: [top[0], bottom[0]] }, bottom[1]];
+  }
+  if (s[0] === '^') {
+    const up = inside(1);
+    if (up) return [{ kind: 'pow', slots: [up[0]] }, up[1]];
+    return /^[0-9a-zA-Z]$/.test(s[1] ?? '') ? [{ kind: 'pow', slots: [[s[1]]] }, 2] : null;
+  }
+  const fn = /^(sqrt|abs)\(/.exec(s);
+  if (fn) {
+    const body = inside(fn[0].length - 1);
+    return body && [{ kind: fn[1] as Kind, slots: [body[0]] }, body[1]];
+  }
+  const d = /^d\/d([a-zA-Z])\(/.exec(s);
+  if (d) {
+    const body = inside(d[0].length - 1);
+    return body && [{ kind: 'ddx', slots: [body[0]], v: d[1] }, body[1]];
+  }
+  if (s.startsWith('∫ (')) {
+    const body = inside(2);
+    const v = body && dv(body[1]);
+    return body && v ? [{ kind: 'int', slots: [body[0]], v }, body[1] + 3] : null;
+  }
+  if (s.startsWith('∫[')) {
+    const end = closerOf(s, 1);
+    const limits = end < 0 ? '' : s.slice(2, end);
+    const comma = outside(limits, ', ');
+    const body = comma >= 0 && s[end + 1] === ' ' ? inside(end + 2) : null;
+    const v = body && dv(body[1]);
+    return body && v ? [{ kind: 'defint', slots: [toRow(limits.slice(0, comma)), toRow(limits.slice(comma + 2)), body[0]], v }, body[1] + 3] : null;
+  }
+  const lim = /^lim ([a-zA-Z])→/.exec(s);
+  if (lim) {
+    const rest = s.slice(lim[0].length);
+    const gap = outside(rest, ' (');
+    const body = gap < 0 ? null : inside(lim[0].length + gap + 1);
+    return body && [{ kind: 'lim', slots: [toRow(rest.slice(0, gap)), body[0]], v: lim[1] }, body[1]];
+  }
+  return null;
+}
+
+function toRow(text: string): Row {
   const row: Row = [];
-  const words = /^(sqrt\(|sin\(|cos\(|tan\(|ln\(|log\(|abs\(|no solution|all real numbers| or |pi|inf|DNE)/;
   let rest = text;
   while (rest) {
-    const w = words.exec(rest);
-    const tok = w ? w[0] : rest[0];
-    row.push(tok);
-    rest = rest.slice(tok.length);
+    const tpl = readTpl(rest);
+    const tok = tpl ? '' : WORDS.exec(rest)?.[0] ?? rest[0];
+    row.push(tpl ? tpl[0] : tok);
+    rest = rest.slice(tpl ? tpl[1] : tok.length);
   }
+  return row;
+}
+
+/** A line as text (a previous line pulled back for editing) with its boxes: fractions, powers, roots and the rest. */
+export function fromText(text: string): Field {
+  let row = toRow(text);
+  // whatever cannot be put back exactly as it was stays plain characters
+  if (toText(row) !== text) row = [...text];
   return { row, cur: { path: [], pos: row.length } };
 }

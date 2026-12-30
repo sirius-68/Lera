@@ -241,8 +241,26 @@ function Workspace({ problem, last, onDone }: { problem: Problem; last: boolean;
   const [answerFirst, setAnswerFirst] = useState<string | null>(null);
   const clean = useMemo(() => cleanPath(problem), [problem]);
   // A problem that takes one step has no working to show: the answer is the working, and it is simply accepted.
-  // For longer ones the working is asked for once; if the answer alone comes back a second time it is taken, so nobody gets stuck.
-  const needsWorking = answerFirst === null && clean.filter((s) => !s.aside).length > 1;
+  // For longer ones the answer is accepted and at least two lines are asked for, however often the answer alone comes back.
+  // Nobody gets stuck: Hint and Show solution stay one tap away. This is only ever about an answer with no working at
+  // all; the length of a real solution is never remarked on.
+  const needsWorking = clean.filter((s) => !s.aside).length > 1;
+  /** The right answer with no step before it: one line, or the problem copied out and then the answer. */
+  const same = (a: string, b: string) => a.replace(/[\s()*·]/g, '') === b.replace(/[\s()*·]/g, '');
+  const onlyAnswer = (all: string[]) => needsWorking && all.filter((l) => !same(l, problem.given)).length < 2;
+  /** How many times the answer has come with no working. */
+  const [bare, setBare] = useState(0);
+  const keepAnswer = (answer: string) => {
+    setAnswerFirst(answer);
+    setBare((n) => n + 1);
+    if (bare === 0) actions.track('answer_only');
+    else {
+      setShake((n) => n + 1);
+      haptic([12, 30, 12]);
+    }
+    setMood(bare === 0 ? 'thumbsup' : 'curious');
+    fieldRef.current?.focus();
+  };
   /** What "Done" found when the work was not right or not finished yet. */
   const [review, setReview] = useState<{ wrong: number[]; remaining: string | null } | null>(null);
   const [gaps, setGaps] = useState(false);
@@ -394,13 +412,11 @@ function Workspace({ problem, last, onDone }: { problem: Problem; last: boolean;
     }
     // The right answer with no working: accepted, but the working is the point. I can only find how someone
     // thinks, and where it goes wrong, from the lines in between. So the answer is kept aside and the steps asked for.
-    if (a.verdict === 'solved' && next.length === 1 && needsWorking) {
-      setAnswerFirst(text);
-      actions.track('answer_only');
+    if (a.verdict === 'solved' && onlyAnswer(next)) {
+      if (bare === 0) haptic([10, 40, 16]);
+      keepAnswer(text);
       fieldRef.current?.clear();
       setInput('');
-      setMood('thumbsup');
-      haptic([10, 40, 16]);
       setNote(null);
       return null;
     }
@@ -460,13 +476,11 @@ function Workspace({ problem, last, onDone }: { problem: Problem; last: boolean;
     setCheckedCount(all.length);
     setHintOpen(false);
     const wrong = a.lines.map((l, i) => (l.status === 'wrong' ? i : -1)).filter((i) => i >= 0);
-    if (a.verdict === 'solved' && all.length === 1 && needsWorking) {
+    if (a.verdict === 'solved' && onlyAnswer(all)) {
       // only the answer was written: keep it aside and ask for the working
-      setAnswerFirst(all[0]);
-      actions.track('answer_only');
-      setLines([]);
-      setCheckedCount(0);
-      setMood('thumbsup');
+      keepAnswer(all[all.length - 1]);
+      setLines(all.slice(0, -1));
+      setCheckedCount(all.length - 1);
       return;
     }
     if (a.verdict === 'solved') {
@@ -574,7 +588,7 @@ function Workspace({ problem, last, onDone }: { problem: Problem; last: boolean;
               <span className="chip ok"><Icon name="check" size={13} stroke={3.2} />{' '}{tr('Right answer')}</span>
               <MathView text={answerFirst} />
             </div>
-            <p><b>{tr('Now show me how you got there.')}</b>{' '}{tr('Write your working in as many steps as help you, ending with the answer. The steps show me how you think, and that is where I can help.')}</p>
+            <p><b>{tr('Now show me how you got there.')}</b>{' '}{bare > 1 ? tr('That is the answer again. Start with the first thing you did to the problem, even if you did it in your head. If you are not sure, tap Hint.') : tr('Write at least two lines: a step that gets you there, then the answer. The steps show me how you think, and that is where I can help.')}</p>
           </div>
         )}
         <ol className="lines">
@@ -753,8 +767,8 @@ function Workspace({ problem, last, onDone }: { problem: Problem; last: boolean;
                 <Icon name="check" size={16} stroke={3} />{' '}{tr('Done')}
               </button>
             )}
-            <button className="tool" onClick={() => (lines.length || rung ? reveal() : finish(true))}>
-              {lines.length || rung ? tr('Show solution') : tr('Skip')}
+            <button className="tool" onClick={() => (lines.length || rung || answerFirst ? reveal() : finish(true))}>
+              {lines.length || rung || answerFirst ? tr('Show solution') : tr('Skip')}
             </button>
           </div>
           <Keyboard vars={vars} onKey={insert} onTpl={tpl} onDelete={del} onEnter={commit} onMove={move} ready={!!input.trim()} calc={calc} />

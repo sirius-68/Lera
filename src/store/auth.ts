@@ -10,8 +10,8 @@ import { t } from '../i18n';
  *    does not sync or recover anything.
  *
  *  - A server. Build with LERA_AUTH_URL set and the same calls go to
- *    POST {url}/signup, /signin, /reset ({ email }: emails a 6-digit code) and
- *    /reset/confirm ({ email, code, password }), all expecting { ok: true } or { error }.
+ *    POST {url}/signup, /signin, /reset ({ email }: emails a 6-digit code), /reset/check ({ email, code })
+ *    and /reset/confirm ({ email, code, password }), all expecting { ok: true } or { error }.
  */
 declare const __LERA_AUTH_URL__: string | undefined;
 const REMOTE = typeof __LERA_AUTH_URL__ !== 'undefined' && __LERA_AUTH_URL__ ? __LERA_AUTH_URL__.replace(/\/$/, '') : '';
@@ -131,11 +131,11 @@ export async function requestReset(email: string): Promise<ResetStart> {
   return { ok: true, email, code };
 }
 
-/** Step 2: is this the code that was sent? (With a server the code is checked there, together with step 3.) */
-export function checkResetCode(email: string, code: string): AuthResult {
+/** Step 2: is this the code that was sent? The new password is only asked for once this says yes. */
+export async function checkResetCode(email: string, code: string): Promise<AuthResult> {
   email = email.trim().toLowerCase();
   if (!/^\d{6}$/.test(code.trim())) return { ok: false, error: t('The code is six digits.') };
-  if (REMOTE) return { ok: true, email };
+  if (REMOTE) return remote('/reset/check', { email, code: code.trim() });
   if (!pending || pending.email !== email || Date.now() > pending.until) return { ok: false, error: t('That code has expired. Ask for a new one.') };
   if (pending.code !== code.trim()) return { ok: false, error: t('That code isn’t right.') };
   return { ok: true, email };
@@ -147,7 +147,7 @@ export async function confirmReset(email: string, code: string, newPassword: str
   const problem = passwordProblem(newPassword);
   if (problem) return { ok: false, error: problem };
   if (REMOTE) return remote('/reset/confirm', { email, code: code.trim(), password: newPassword });
-  const checked = checkResetCode(email, code);
+  const checked = await checkResetCode(email, code);
   if (!checked.ok) return checked;
   const account = getAccount();
   if (!account || account.email !== email) return { ok: false, error: t('No profile with that email on this phone.') };
